@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Orders chatbot</title>
+<style>
+  :root { --bg:#f5f5f2; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --me:#dcf2e3; --line:#ddddd6; --accent:#1f6feb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:640px; margin:0 auto; padding:16px; display:flex; flex-direction:column; height:100vh; }
+  header { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  header h1 { font-size:17px; margin:0 auto 0 0; }
+  header input { width:90px; padding:6px; border:1px solid var(--line); border-radius:6px; }
+  #log { flex:1; overflow-y:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .msg { white-space:pre-wrap; padding:8px 12px; border-radius:10px; margin:6px 0; max-width:85%; }
+  .me { background:var(--me); margin-left:auto; }
+  .bot { background:#eef0f3; }
+  .meta { font-size:12px; color:var(--muted); margin:-2px 0 6px; }
+  .actions button { margin-right:6px; }
+  form { display:flex; gap:8px; margin-top:12px; }
+  form input { flex:1; padding:10px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  button { padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button.secondary { background:#e4e4de; color:var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Daily Orders chatbot</h1>
+    <label>Tenant <input id="tenant" value="demo"></label>
+    <label>Retailer <input id="retailer" value="R1001"></label>
+    <button class="secondary" id="reset" type="button">Reset</button>
+  </header>
+  <div id="log"></div>
+  <form id="form">
+    <input id="text" autocomplete="off" placeholder='Try: "show products" or "20 toned milk 1 litre and 10 curd tomorrow"'>
+    <button>Send</button>
+  </form>
+</main>
+<script>
+const log = document.getElementById('log');
+const ids = () => ({ tenant_id: tenant.value.trim(), retailer_id: retailer.value.trim(), channel: 'web' });
+
+function add(text, who, meta) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + who; div.textContent = text; log.appendChild(div);
+  if (meta) { const m = document.createElement('div'); m.className = 'meta'; m.textContent = meta; log.appendChild(m); }
+  log.scrollTop = log.scrollHeight; return div;
+}
+
+async function send(message) {
+  add(message, 'me');
+  try {
+    const res = await fetch('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...ids(), message }) });
+    const data = await res.json();
+    if (!res.ok) { add('Error: ' + JSON.stringify(data.detail ?? data), 'bot'); return; }
+    const u = data.usage || {};
+    add(data.reply, 'bot', `tokens in ${u.input_tokens ?? 0} / out ${u.output_tokens ?? 0}`);
+    if (data.awaiting_confirmation) {
+      const row = document.createElement('div'); row.className = 'actions';
+      for (const [label, word, cls] of [['Confirm', 'yes', ''], ['Cancel', 'no', 'secondary']]) {
+        const b = document.createElement('button'); b.textContent = label; b.className = cls;
+        b.onclick = () => { row.remove(); send(word); }; row.appendChild(b);
+      }
+      log.appendChild(row); log.scrollTop = log.scrollHeight;
+    }
+  } catch (e) { add('Network error: ' + e.message, 'bot'); }
+}
+
+document.getElementById('form').onsubmit = (e) => {
+  e.preventDefault(); const t = text.value.trim(); if (!t) return; text.value = ''; send(t);
+};
+document.getElementById('reset').onclick = async () => {
+  const { tenant_id, retailer_id, channel } = ids();
+  await fetch(`/sessions/${encodeURIComponent(tenant_id)}/${channel}/${encodeURIComponent(retailer_id)}`, { method: 'DELETE' });
+  log.innerHTML = ''; add('Session cleared.', 'bot');
+};
+</script>
+</body>
+</html>
