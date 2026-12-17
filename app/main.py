@@ -18,6 +18,7 @@ from .chat_service import ChatRequest, ChatResponse, ChatService
 from .config import get_settings
 from .ofbiz_client import build_client
 from .session_store import build_store, session_key
+from .speech import router as speech_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Daily Orders chatbot (sample)", lifespan=lifespan)
+app.include_router(speech_router)  # mic input + spoken replies for the test page (Sarvam)
 
 
 @app.post("/chat", response_model=ChatResponse)

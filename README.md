@@ -76,6 +76,68 @@ Read tools call the existing endpoints in `hot-deploy/rest/.../RetailerApiServic
 Field names in live responses are passed through trimmed; check them against real data and tighten
 `LiveOfbizClient` once you have sample payloads.
 
+## Speak into the chat page (microphone)
+
+The test page has a 🎤 button next to Send. Tap it, speak (Hindi, Telugu, English or a mix), and tap it again.
+The recording goes to Sarvam, which returns the text, and that text is sent to `/chat` like a typed message.
+Replies to spoken messages are also read aloud; the 🔊 button in the header turns that off.
+
+- **Choose the provider** in the bar above the input: *Listen with* Sarvam or Deepgram, *Speak with* Sarvam or ElevenLabs. Only providers whose key is in `.env` are listed (`SARVAM_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`); the choice is remembered. Each message shows who heard or spoke it and how long it took, for comparing. Deepgram has no Telugu; ElevenLabs uses Flash v2.5 for Hindi/English and eleven_v3 for Telugu. env`. With no key the mic button is hidden. Restart uvicorn after adding the key.
+- While an order waits for confirmation, a short spoken "haan ji", "theek hai" or "అవును" counts as YES, and "nahi" or "వద్దు" as NO.
+- Push to talk only: no live conversation or interrupting the bot. For that, see the voice prototype below.
+- Endpoints: `POST /speech/transcribe` (WAV in, text out), `POST /speech/speak` (text in, MP3 out), `GET /speech/status`.
+  Code: `app/speech.py` (endpoints, plain httpx, no extra packages) and `app/static/index.html` (recording). Speech is transcribed in Sarvam's codemix mode (Hindi/Telugu words in their own script, English in English) so the bot answers in the language you spoke, and the reply voice follows the reply's script (Telugu, Hindi, else Indian English). If a recording is silent the page says so instead of sending it. Optional overrides: `VOICE_STT_MODEL`, `VOICE_WEB_STT_MODE`, `VOICE_TTS_MODEL`, `VOICE_TTS_VOICE`.
+
+## Talk to it (voice prototype, LiveKit Agents)
+
+`voice/livekit_agent.py` puts a voice in front of the same `ChatService`, using
+[LiveKit Agents](https://docs.livekit.io/agents/) for the live audio and a speech provider of your
+choice (Google by default):
+
+```
+mic -> Silero VAD -> speech-to-text -> ChatService (channel="voice") -> text-to-speech -> speaker
+```
+
+```bash
+pip install -r requirements-voice.txt
+# add the speech provider key to .env (Google: GOOGLE_APPLICATION_CREDENTIALS, see below)
+python -m voice.livekit_agent console     # talk through this computer's mic and speakers
+```
+
+Say "kal 20 packet toned milk aur 10 curd bhejna", then "haan ji" to confirm. Works with
+`CHATBOT_MODEL=demo` too (English keywords only). `dev` mode joins rooms on a LiveKit server or LiveKit
+Cloud instead (set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`); phone calls come in through
+LiveKit SIP from a telephony provider such as Exotel or Plivo.
+
+### Choose the speech providers
+
+Listening (`VOICE_STT`) and speaking (`VOICE_TTS`) are chosen separately in `.env`, so you can compare
+providers or mix them without code changes (`voice/providers.py`). Default: **Google** for both.
+
+| Provider | `VOICE_STT` | `VOICE_TTS` | Keys in `.env` | Default model / voice |
+| --- | --- | --- | --- | --- |
+| **Google Cloud** | `google` | `google` | `GOOGLE_APPLICATION_CREDENTIALS` (service-account JSON path; enable Speech-to-Text and Text-to-Speech APIs) | Chirp 3, auto-detects among `VOICE_STT_LANGUAGES`; voice `hi-IN-Chirp3-HD-Charon` |
+| **Sarvam** | `sarvam` | `sarvam` | `SARVAM_API_KEY` | saaras:v4 (`translit` mode); bulbul:v3 voice `shubh` |
+| **Azure Speech** | `azure` | `azure` | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | auto-detect up to 4 languages; voice `hi-IN-SwaraNeural` (`te-IN-ShrutiNeural` for Telugu) |
+| **Deepgram** | `deepgram` | – | `DEEPGRAM_API_KEY` | nova-3 multilingual (Hindi-English mix; no Telugu) |
+| **ElevenLabs** | – | `elevenlabs` | `ELEVENLABS_API_KEY` | eleven_flash_v2_5, stock voice |
+
+`VOICE_LANGUAGE` (default `hi-IN`) is the language the bot speaks; `VOICE_STT_MODEL`, `VOICE_TTS_MODEL`
+and `VOICE_TTS_VOICE` override the defaults. A missing key stops start-up with the variable to set.
+Suggested comparison: say the same 5 sentences (Hindi, Telugu, Hinglish, numbers, "haan ji") with each
+`VOICE_STT`, and note what was heard (it is logged as `heard=...`).
+
+| Piece | What it does |
+| --- | --- |
+| `ChatServiceLLM` | Adapter that makes `ChatService` look like a LiveKit LLM. Sends only the latest utterance: the chat service keeps the real history. No retries, and the turn is shielded from interruptions so a "yes" is never lost or sent twice |
+| `voice/providers.py` | Builds the STT/TTS chosen by `VOICE_STT` / `VOICE_TTS` |
+| `voice/speech_text.py` | `to_speech()` turns "- 20 x Milk = Rs 1080.00" into "20 Milk, 1080 rupees"; `normalize_spoken_reply()` maps short spoken answers ("haan ji", "theek hai", "हाँ जी", "అవును", "nahi") to yes/no, only while an order is waiting |
+| `preemptive_generation=False` | The bot never starts answering before the caller has finished |
+| `VOICE_MODEL` | Optional faster model for calls only (Sonnet or Haiku); text channels keep `CHATBOT_MODEL` |
+
+Still to do for production: look the retailer up from the caller's phone number (now `VOICE_RETAILER_ID`),
+voice-specific reply instructions in the agent (short sentences, numbers in words), and latency tuning.
+
 ## How it is built
 
 | File | What it does |
