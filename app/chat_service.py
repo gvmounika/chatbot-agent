@@ -14,14 +14,11 @@ from pydantic_ai.messages import ToolCallPart
 
 from .agent import ChatDeps, ChatOutput
 from .config import Settings
+from .confirm_text import NO_WORDS, YES_WORDS, confirm_prompt, order_header, reply_word, script_language, total_label
 from .ofbiz_client import OfbizClient, OfbizError
 from .session_store import PendingApproval, SessionStore, session_key
 
 log = logging.getLogger("chatbot")
-
-YES_WORDS = {"yes", "y", "confirm", "confirmed", "ok", "okay", "sure", "haan", "ha", "avunu", "sari"}
-NO_WORDS = {"no", "n", "cancel", "stop", "nahi", "nako", "vaddu", "ledu"}
-
 
 class ChatRequest(BaseModel):
     # In production tenant_id / retailer_id come from the verified caller (WhatsApp phone
@@ -61,7 +58,7 @@ class ChatService:
         prompt: str | None = req.message
         deferred: DeferredToolResults | None = None
         if session.pending:
-            word = req.message.strip().lower().strip(".!")
+            word = reply_word(req.message)
             if word in YES_WORDS:
                 deferred = DeferredToolResults(approvals={p.tool_call_id: True for p in session.pending})
                 prompt = None
@@ -88,8 +85,10 @@ class ChatService:
 
         session.pending = []
         if isinstance(result.output, DeferredToolRequests):
-            session.pending = [await self._pending(call, deps) for call in result.output.approvals]
-            reply = "\n\n".join(p.summary for p in session.pending) + "\n\nReply YES to confirm or NO to cancel."
+            # The confirmation is written in the language of the message that asked for the order.
+            language = script_language(req.message)
+            session.pending = [await self._pending(call, deps, language) for call in result.output.approvals]
+            reply = "\n\n".join(p.summary for p in session.pending) + "\n\n" + confirm_prompt(language)
         else:
             reply = result.output
 
@@ -105,14 +104,14 @@ class ChatService:
             usage={"input_tokens": u.input_tokens, "output_tokens": u.output_tokens, "requests": u.requests},
         )
 
-    async def _pending(self, call: ToolCallPart, deps: ChatDeps) -> PendingApproval:
+    async def _pending(self, call: ToolCallPart, deps: ChatDeps, language: str = "en") -> PendingApproval:
         args = call.args_as_dict()
         summary = f"Please confirm {call.tool_name}: {args}"
         if call.tool_name == "place_order":
-            summary = await self._order_summary(args, deps)
+            summary = await self._order_summary(args, deps, language)
         return PendingApproval(tool_call_id=call.tool_call_id, tool_name=call.tool_name, args=args, summary=summary)
 
-    async def _order_summary(self, args: dict, deps: ChatDeps) -> str:
+    async def _order_summary(self, args: dict, deps: ChatDeps, language: str = "en") -> str:
         """Build the confirmation text from OFBiz prices, not from the model, so totals are exact."""
         try:
             catalogue = {p.get("product_id"): p for p in await self.ofbiz.list_products(deps.tenant_id, deps.retailer_id)}
@@ -128,5 +127,5 @@ class ChatService:
                 lines.append(f"- {item['quantity']} x {name} = Rs {amount:.2f}")
             except (KeyError, InvalidOperation, ValueError):
                 lines.append(f"- {item['quantity']} x {name}")
-        total_line = f"\nTotal: Rs {total:.2f}" if total else ""
-        return f"Please confirm your order for {args.get('delivery_date')}:\n" + "\n".join(lines) + total_line
+        total_line = f"\n{total_label(language)}: Rs {total:.2f}" if total else ""
+        return order_header(language, str(args.get("delivery_date"))) + "\n" + "\n".join(lines) + total_line

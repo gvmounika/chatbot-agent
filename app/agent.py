@@ -49,8 +49,11 @@ Rules:
 - "kal" / "tomorrow" means tomorrow's date; if no date is given, assume tomorrow.
 - place_order needs the user's confirmation; the system asks for it, so just call the tool.
 - If a tool returns an error, explain it simply and suggest what the user can do.
-- Reply in the user's language (English, Hindi, Telugu, or a mix). Keep replies short:
-  this is a chat on a phone. Use INR (Rs) for money.
+- Always reply in the same language and script as the user's latest message, typed or spoken:
+  Telugu, Hindi, English, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia,
+  or a mix such as Hinglish. If the user switches language, switch with them. Keep product
+  names, quantities and amounts as they are. Keep replies short: this is a chat on a phone.
+  Use INR (Rs) for money.
 - Politely decline anything unrelated to the retailer's orders and account.
 """
 
